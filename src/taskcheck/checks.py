@@ -8,6 +8,15 @@ Expected layout (Terminal-Bench style, all names configurable by convention):
       Dockerfile            environment (optional but recommended)
       tests/test_*.py       hidden verifier (pytest)
 
+The newer Harbor / Terminal-Bench 2 layout is also understood:
+
+    task/
+      instruction.md
+      task.toml
+      environment/Dockerfile
+      solution/solve.sh
+      tests/test.sh + tests/test_*.py
+
 Every check returns a list of Findings. Severity is "error" (task should not ship),
 "warn" (reviewer should look) or "info".
 """
@@ -47,6 +56,27 @@ def _solution_file(task: Path) -> Path | None:
     return None
 
 
+def _dockerfile(task: Path) -> Path | None:
+    for name in ("Dockerfile", "environment/Dockerfile"):
+        p = task / name
+        if p.is_file():
+            return p
+    return None
+
+
+_BACKTICK = re.compile(r"`([^`\n]+)`")
+
+
+def _declared_interface(inst: str) -> set[str]:
+    """Strings the instruction deliberately states as code (`...`): file names, flags, headers."""
+    found: set[str] = set()
+    for m in _BACKTICK.finditer(inst):
+        token = m.group(1).strip()
+        found.add(token)
+        found.update(token.split())
+    return found
+
+
 def _test_files(task: Path) -> list[Path]:
     tests = task / "tests"
     if not tests.is_dir():
@@ -62,7 +92,7 @@ def check_layout(task: Path) -> list[Finding]:
         out.append(Finding("layout", "error", "missing golden solution (solution.sh / solution.py)", str(task)))
     if not _test_files(task):
         out.append(Finding("layout", "error", "no tests/test_*.py verifier found", str(task / "tests")))
-    if not (task / "Dockerfile").is_file():
+    if _dockerfile(task) is None:
         out.append(Finding("layout", "warn", "no Dockerfile: environment is not reproducible", str(task)))
     return out
 
@@ -105,8 +135,10 @@ def check_solution_leakage(task: Path) -> list[Finding]:
 def check_verifier_leakage(task: Path) -> list[Finding]:
     """Hidden-test constants should not be spelled out in the instruction."""
     inst = _read(task / "instruction.md")
+    declared = _declared_interface(inst)
     out: list[Finding] = []
     for tf in _test_files(task):
+        seen: set[str] = set()
         try:
             tree = ast.parse(_read(tf))
         except SyntaxError:
@@ -115,8 +147,12 @@ def check_verifier_leakage(task: Path) -> list[Finding]:
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 v = node.value.strip()
-                # interface paths (/app/x) must be in the instruction, so they are not leaks
-                if len(v) >= 12 and " " not in v and not v.startswith("/") and v in inst:
+                # interface paths (/app/x) and names the prompt states as code are the
+                # contract, not leaks
+                if v in seen or v.startswith("/") or any(v in d for d in declared):
+                    continue
+                if len(v) >= 12 and " " not in v and v in inst:
+                    seen.add(v)
                     out.append(
                         Finding("verifier-leakage", "warn",
                                 f"hidden-test literal {v[:40]!r} is also in instruction.md", str(tf))

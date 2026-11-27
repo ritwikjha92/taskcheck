@@ -50,3 +50,41 @@ def test_cli_exit_codes(capsys):
     capsys.readouterr()
     assert main([str(EX / "good_task"), "--json"]) == 0
     assert str(EX / "good_task") in capsys.readouterr().out
+
+
+def _harbor_task(root, instruction, test_body):
+    (root / "environment").mkdir(parents=True)
+    (root / "environment" / "Dockerfile").write_text("FROM python:3.12-slim\n")
+    (root / "solution").mkdir()
+    (root / "solution" / "solve.sh").write_text("#!/usr/bin/env bash\necho done > /app/out.txt\n")
+    (root / "tests").mkdir()
+    (root / "tests" / "test_outputs.py").write_text(test_body)
+    (root / "instruction.md").write_text(instruction)
+    return root
+
+
+HARBOR_TESTS = '''
+def test_a():
+    assert open("/app/out.txt").read() == "done"
+
+def test_b():
+    assert "client,max_requests" in "client,max_requests,x"
+
+def test_c():
+    assert "secret-expected-value-123" != ""
+'''
+
+
+def test_harbor_layout_is_recognised(tmp_path):
+    task = _harbor_task(tmp_path / "t", "Write the word done to `/app/out.txt` and print the header "
+                        "`client,max_requests`. " * 4, HARBOR_TESTS)
+    f = check_task(task)
+    assert "layout" not in names(f)
+
+
+def test_declared_interface_is_not_a_leak_but_hidden_values_are(tmp_path):
+    inst = ("Print the CSV header `client,max_requests` and write to `/app/out.txt`. "
+            "Nothing else is specified here, but the answer is secret-expected-value-123. ") * 2
+    f = check_task(_harbor_task(tmp_path / "t", inst, HARBOR_TESTS), only=["verifier-leakage"])
+    msgs = [x.message for x in f]
+    assert len(msgs) == 1 and "secret-expected-value-123" in msgs[0]

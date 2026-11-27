@@ -5,12 +5,16 @@ It reads a task folder and reports the problems reviewers keep finding by hand: 
 solution pasted into the prompt, tests that cannot fail, flaky verifiers, and tests that
 check behaviour the prompt never states.
 
+Both task layouts are understood:
+
 ```
-task/
-  instruction.md      what the agent is told
-  solution.sh         golden solution
-  Dockerfile          environment
-  tests/test_*.py     hidden verifier (pytest)
+classic                          Harbor / Terminal-Bench 2
+task/                            task/
+  instruction.md                   instruction.md
+  solution.sh                      task.toml
+  Dockerfile                       environment/Dockerfile
+  tests/test_*.py                  solution/solve.sh
+                                   tests/test.sh + tests/test_*.py
 ```
 
 ## Install and run
@@ -36,7 +40,8 @@ Exit code is `1` when any task has an error (or a warning with `--strict`), so i
 | `instruction-hint` | warn | "the fix is...", "simply replace...", very short prompts |
 | `spec-coverage` | error | paths the tests read but the instruction never mentions |
 
-Interface paths (for example `/app/result.txt`) are expected in the prompt and are not leaks.
+Interface paths (for example `/app/result.txt`) and anything the prompt states as code in backticks
+(file names, flags, a required CSV header) are the task's contract, so they are not reported as leaks.
 
 ## Example
 
@@ -55,6 +60,8 @@ $ taskcheck examples/good_task examples/leaky_task
 
 These are static checks. They do not run the oracle or a shortcut solution in Docker, and they
 cannot judge difficulty. Treat a clean result as "no obvious defects", not "good task".
+For the dynamic side (oracle must pass, a naive shortcut must fail) see
+[agentic-bench-tasks](https://github.com/ritwikjha92/agentic-bench-tasks), which runs both in CI.
 
 ## Development
 
