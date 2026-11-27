@@ -1,0 +1,52 @@
+from pathlib import Path
+
+from taskcheck import check_task
+from taskcheck.cli import main
+
+EX = Path(__file__).resolve().parent.parent / "examples"
+
+
+def names(findings, severity=None):
+    return {f.check for f in findings if severity in (None, f.severity)}
+
+
+def test_good_task_is_clean():
+    assert check_task(EX / "good_task") == []
+
+
+def test_leaky_task_flags_the_known_problems():
+    f = check_task(EX / "leaky_task")
+    assert {"solution-leakage", "weak-test"} <= names(f, "error")
+    assert {"flaky-verifier", "instruction-hint", "under-specified"} <= names(f, "warn")
+
+
+def test_missing_pieces_are_layout_errors(tmp_path):
+    (tmp_path / "instruction.md").write_text("x " * 50)
+    f = check_task(tmp_path)
+    msgs = " ".join(x.message for x in f if x.check == "layout")
+    assert "golden solution" in msgs and "verifier" in msgs
+
+
+def test_seeded_random_is_not_flagged(tmp_path):
+    t = tmp_path / "tests"
+    t.mkdir()
+    (t / "test_a.py").write_text(
+        "import random\nrandom.seed(1)\n\ndef test_a():\n    assert random.randint(0, 1) in (0, 1)\n")
+    assert "flaky-verifier" not in names(check_task(tmp_path, ["flaky-verifier"]))
+
+
+def test_tests_depending_on_unmentioned_path_is_error(tmp_path):
+    (tmp_path / "instruction.md").write_text("Make the thing work. " * 12)
+    t = tmp_path / "tests"
+    t.mkdir()
+    (t / "test_a.py").write_text("def test_a():\n    assert open('/app/secret_out.txt')\n")
+    f = check_task(tmp_path, ["spec-coverage"])
+    assert [x.severity for x in f] == ["error"]
+
+
+def test_cli_exit_codes(capsys):
+    assert main([str(EX / "good_task")]) == 0
+    assert main([str(EX / "leaky_task")]) == 1
+    capsys.readouterr()
+    assert main([str(EX / "good_task"), "--json"]) == 0
+    assert str(EX / "good_task") in capsys.readouterr().out
