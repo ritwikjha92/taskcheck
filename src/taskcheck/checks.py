@@ -182,23 +182,15 @@ def check_flaky_verifier(task: Path) -> list[Finding]:
 
 
 def _count_asserts(fn: ast.FunctionDef) -> int:
-    n = 0
+    # Count assertions and explicit pytest/unittest assertion helpers. A
+    # pytest.raises(...) call is counted once, not again via its With node.
+    n = sum(isinstance(node, ast.Assert) for node in ast.walk(fn))
     for node in ast.walk(fn):
-        if isinstance(node, ast.Assert):
-            n += 1
-        elif isinstance(node, ast.Call):
+        if isinstance(node, ast.Call):
             f = node.func
             name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-            if name in {"raises", "approx", "fail"} or name.startswith("assert"):
+            if name.startswith("assert") or name in {"fail", "raises", "warns"}:
                 n += 1
-        elif isinstance(node, ast.With):
-            for item in node.items:
-                c = item.context_expr
-                if isinstance(c, ast.Call):
-                    f = c.func
-                    nm = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-                    if nm in {"raises", "warns"}:
-                        n += 1
     return n
 
 
