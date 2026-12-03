@@ -88,3 +88,12 @@ def test_declared_interface_is_not_a_leak_but_hidden_values_are(tmp_path):
     f = check_task(_harbor_task(tmp_path / "t", inst, HARBOR_TESTS), only=["verifier-leakage"])
     msgs = [x.message for x in f]
     assert len(msgs) == 1 and "secret-expected-value-123" in msgs[0]
+
+
+
+def test_assertion_context_is_counted_once(tmp_path):
+    from taskcheck.checks import _count_asserts
+    import ast
+
+    fn = ast.parse("def test_x():\n    with pytest.raises(ValueError):\n        raise ValueError()\n").body[0]
+    assert _count_asserts(fn) == 1
