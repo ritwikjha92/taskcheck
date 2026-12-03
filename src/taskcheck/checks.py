@@ -149,7 +149,7 @@ def check_verifier_leakage(task: Path) -> list[Finding]:
                 v = node.value.strip()
                 # interface paths (/app/x) and names the prompt states as code are the
                 # contract, not leaks
-                if v in seen or v.startswith("/") or any(v in d for d in declared):
+                if v in seen or v.startswith("/") or v in declared:
                     continue
                 if len(v) >= 12 and " " not in v and v in inst:
                     seen.add(v)
